@@ -20,14 +20,16 @@ import org.json.JSONObject
 class GeminiTranslator(
     override val fromLang: TextRecognizerLanguage,
     override val toLang: TextTranslatorLanguage,
-     apiKey: String,
-     modelName: String,
+    private val apiKey: String,
+    modelName: String,
     val maxOutputToken: Int,
     val temp: Float,
 ) : TextTranslator {
 
+    private val actualModelName = modelName.ifEmpty { "gemini-2.5-flash" }
+
     private var model: GenerativeModel = GenerativeModel(
-        modelName = modelName.ifEmpty { "gemini-2.0-flash-exp" },
+        modelName = actualModelName,
         apiKey = apiKey,
         generationConfig = generationConfig {
             topK = 30
@@ -86,18 +88,36 @@ class GeminiTranslator(
     override suspend fun translate(pages: MutableMap<String, PageTranslation>) {
         try {
             logcat { "GeminiTranslator: Starting translation from ${fromLang.label} to ${toLang.label}" }
-            logcat { "GeminiTranslator: Using model with temp=$temp, maxTokens=$maxOutputToken" }
+            logcat { "GeminiTranslator: Using model $actualModelName with temp=$temp, maxTokens=$maxOutputToken" }
+
+            // Validate API key
+            if (apiKey.isBlank()) {
+                throw IllegalStateException("Gemini API key is empty. Please add your API key in Settings > Translation > Engine API Key")
+            }
 
             val data = pages.mapValues { (k, v) -> v.blocks.map { b -> b.text } }
             val json = JSONObject(data)
 
             logcat { "GeminiTranslator: Sending ${pages.size} pages with ${data.values.sumOf { it.size }} blocks to API" }
+            logcat(LogPriority.DEBUG) { "GeminiTranslator: Request JSON: ${json.toString().take(200)}..." }
 
             val response = model.generateContent(json.toString())
 
             logcat { "GeminiTranslator: Received response from Gemini API" }
 
-            val resJson = JSONObject("${response.text}")
+            // Validate response
+            if (response.text == null || response.text!!.isBlank()) {
+                throw Exception("Gemini API returned empty response. This may indicate API quota exceeded or invalid request.")
+            }
+
+            logcat(LogPriority.DEBUG) { "GeminiTranslator: Response text: ${response.text!!.take(200)}..." }
+
+            val resJson = try {
+                JSONObject(response.text!!)
+            } catch (e: Exception) {
+                logcat(LogPriority.ERROR) { "GeminiTranslator: Failed to parse response as JSON: ${response.text}" }
+                throw Exception("Gemini API returned invalid JSON. Response: ${response.text?.take(500)}", e)
+            }
             var totalBlocks = 0
             var translatedBlocks = 0
             var removedWatermarks = 0
