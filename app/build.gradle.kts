@@ -119,6 +119,7 @@ android {
                 "META-INF/README.md",
                 "META-INF/NOTICE",
                 "META-INF/*.version",
+                "META-INF/INDEX.LIST",
             ),
         )
     }
@@ -289,6 +290,9 @@ dependencies {
     implementation(libs.mlkit.text.recognition.chinese)
     implementation(libs.mlkit.text.translate)
     implementation(libs.google.generativeai)
+    implementation(libs.google.cloud.translate) {
+        exclude(group = "org.conscrypt", module = "conscrypt-openjdk-uber")
+    }
 }
 
 androidComponents {

@@ -16,7 +16,7 @@ interface TextTranslator : Closeable {
 
 enum class TextTranslators(val label: String) {
     MLKIT("MlKit (On Device)"),
-    GOOGLE("Google Translate"),
+    CLOUD_TRANSLATE("Google Cloud Translation [API KEY]"),
     GEMINI("Gemini AI [API KEY]"),
     OPENROUTER("OpenRouter [API KEY]");
 
@@ -27,7 +27,7 @@ enum class TextTranslators(val label: String) {
         val apiKey=pref.translationEngineApiKey().get()
         return when(this){
             MLKIT -> MLKitTranslator(fromLang, toLang)
-            GOOGLE ->GoogleTranslator(fromLang, toLang)
+            CLOUD_TRANSLATE -> CloudTranslator(fromLang, toLang, apiKey)
             GEMINI -> GeminiTranslator(fromLang, toLang,apiKey,modelName,maxOutputTokens,temperature)
             OPENROUTER -> OpenRouterTranslator(fromLang, toLang,apiKey,modelName,maxOutputTokens,temperature)
         }
