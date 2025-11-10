@@ -25,9 +25,10 @@ enum class TextTranslators(val label: String) {
         val temperature=pref.translationEngineTemperature().get().toFloatOrNull()?:1.0f
         val modelName=pref.translationEngineModel().get()
         val apiKey=pref.translationEngineApiKey().get()
+        val detectionMethod=pref.translationLanguageDetectionMethod().get()
         return when(this){
             MLKIT -> MLKitTranslator(fromLang, toLang)
-            CLOUD_TRANSLATE -> CloudTranslator(fromLang, toLang, apiKey)
+            CLOUD_TRANSLATE -> CloudTranslator(fromLang, toLang, apiKey, detectionMethod)
             GEMINI -> GeminiTranslator(fromLang, toLang,apiKey,modelName,maxOutputTokens,temperature)
             OPENROUTER -> OpenRouterTranslator(fromLang, toLang,apiKey,modelName,maxOutputTokens,temperature)
         }
