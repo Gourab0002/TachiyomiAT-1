@@ -16,9 +16,13 @@ import kotlinx.coroutines.flow.merge
 import kotlinx.coroutines.flow.onStart
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.decodeFromStream
+import kotlinx.serialization.json.encodeToStream
+import logcat.LogPriority
 import tachiyomi.core.common.util.lang.launchIO
+import tachiyomi.core.common.util.system.logcat
 import tachiyomi.domain.chapter.model.Chapter
 import tachiyomi.domain.manga.model.Manga
+import eu.kanade.tachiyomi.data.database.models.Chapter as DbChapter
 import tachiyomi.domain.source.service.SourceManager
 import tachiyomi.domain.translation.TranslationPreferences
 import uy.kohesive.injekt.Injekt
@@ -124,6 +128,152 @@ class TranslationManager(
             removeFromTranslationQueue(chapter)
             val file = provider.findTranslationFile(chapter.name, chapter.scanlator, manga.title, source)
             file?.delete()
+        }
+    }
+
+    /**
+     * Delete a single translation block from a specific page
+     * @param chapter The chapter containing the translation
+     * @param manga The manga containing the chapter
+     * @param source The source of the manga
+     * @param pageFileName The filename of the page (e.g., "page_5")
+     * @param blockIndex The index of the block to delete in the page's blocks list
+     * @return true if deletion successful, false otherwise
+     */
+    fun deleteTranslationBlock(
+        chapter: Chapter,
+        manga: Manga,
+        source: Source,
+        pageFileName: String,
+        blockIndex: Int,
+    ): Boolean {
+        try {
+            val file = provider.findTranslationFile(chapter.name, chapter.scanlator, manga.title, source)
+            if (file == null) {
+                logcat(LogPriority.ERROR) { "deleteTranslationBlock: Translation file not found for chapter '${chapter.name}'" }
+                return false
+            }
+
+            // Load current translations
+            val translations = Json.decodeFromStream<MutableMap<String, PageTranslation>>(
+                file.openInputStream(),
+            ).toMutableMap()
+
+            // Remove the specific block from the page
+            val pageTranslation = translations[pageFileName]
+            if (pageTranslation == null) {
+                logcat(LogPriority.ERROR) {
+                    "deleteTranslationBlock: Page '$pageFileName' not found in translation file. " +
+                    "Available pages: ${translations.keys.joinToString(", ")}"
+                }
+                return false
+            }
+
+            if (blockIndex < 0 || blockIndex >= pageTranslation.blocks.size) {
+                logcat(LogPriority.ERROR) {
+                    "deleteTranslationBlock: Invalid blockIndex $blockIndex (valid range: 0-${pageTranslation.blocks.size - 1})"
+                }
+                return false
+            }
+
+            logcat { "deleteTranslationBlock: Removing block $blockIndex from page '$pageFileName'" }
+            pageTranslation.blocks.removeAt(blockIndex)
+
+            // If no blocks left on this page, remove the page entry entirely
+            if (pageTranslation.blocks.isEmpty()) {
+                logcat { "deleteTranslationBlock: No blocks left on page '$pageFileName', removing page entry" }
+                translations.remove(pageFileName)
+            }
+
+            // If no pages left in the translation, delete the entire file
+            if (translations.isEmpty()) {
+                logcat { "deleteTranslationBlock: No pages left in translation file, deleting file" }
+                file.delete()
+                return true
+            }
+
+            // Save updated translation JSON
+            file.openOutputStream().use { stream ->
+                Json.encodeToStream(translations, stream)
+            }
+
+            logcat { "deleteTranslationBlock: Successfully persisted deletion to file" }
+            return true
+        } catch (e: Exception) {
+            logcat(LogPriority.ERROR) {
+                "deleteTranslationBlock: Exception occurred: ${e.message}\n${e.stackTraceToString()}"
+            }
+            return false
+        }
+    }
+
+    /**
+     * Overload for deleting translation block with database Chapter model
+     */
+    fun deleteTranslationBlock(
+        chapter: DbChapter,
+        manga: Manga,
+        source: Source,
+        pageFileName: String,
+        blockIndex: Int,
+    ): Boolean {
+        try {
+            val file = provider.findTranslationFile(chapter.name, chapter.scanlator, manga.title, source)
+            if (file == null) {
+                logcat(LogPriority.ERROR) { "deleteTranslationBlock: Translation file not found for chapter '${chapter.name}'" }
+                return false
+            }
+
+            // Load current translations
+            val translations = Json.decodeFromStream<MutableMap<String, PageTranslation>>(
+                file.openInputStream(),
+            ).toMutableMap()
+
+            // Remove the specific block from the page
+            val pageTranslation = translations[pageFileName]
+            if (pageTranslation == null) {
+                logcat(LogPriority.ERROR) {
+                    "deleteTranslationBlock: Page '$pageFileName' not found in translation file. " +
+                    "Available pages: ${translations.keys.joinToString(", ")}"
+                }
+                return false
+            }
+
+            if (blockIndex < 0 || blockIndex >= pageTranslation.blocks.size) {
+                logcat(LogPriority.ERROR) {
+                    "deleteTranslationBlock: Invalid blockIndex $blockIndex (valid range: 0-${pageTranslation.blocks.size - 1})"
+                }
+                return false
+            }
+
+            logcat { "deleteTranslationBlock: Removing block $blockIndex from page '$pageFileName'" }
+            pageTranslation.blocks.removeAt(blockIndex)
+
+            // If no blocks left on this page, remove the page entry entirely
+            if (pageTranslation.blocks.isEmpty()) {
+                logcat { "deleteTranslationBlock: No blocks left on page '$pageFileName', removing page entry" }
+                translations.remove(pageFileName)
+            }
+
+            // If no pages left in the translation, delete the entire file
+            if (translations.isEmpty()) {
+                logcat { "deleteTranslationBlock: No pages left in translation file, deleting file" }
+                file.delete()
+                return true
+            }
+
+            // Save updated translation JSON
+            file.openOutputStream().use { stream ->
+                Json.encodeToStream(translations, stream)
+            }
+
+            logcat { "deleteTranslationBlock: Successfully persisted deletion to file" }
+            return true
+        } catch (e: Exception) {
+            logcat(LogPriority.ERROR) {
+                "deleteTranslationBlock: Exception occurred: ${e.message}\n${e.stackTraceToString()}"
+            }
+            return false
         }
     }
 

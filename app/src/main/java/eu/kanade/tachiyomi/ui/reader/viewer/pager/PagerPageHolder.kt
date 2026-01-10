@@ -16,6 +16,7 @@ import eu.kanade.tachiyomi.ui.reader.viewer.ReaderPageImageView
 import eu.kanade.tachiyomi.ui.reader.viewer.ReaderProgressIndicator
 import eu.kanade.tachiyomi.ui.webview.WebViewActivity
 import eu.kanade.tachiyomi.widget.ViewPagerAdapter
+import eu.kanade.translation.TranslationManager
 import eu.kanade.translation.data.TranslationFont
 import eu.kanade.translation.presentation.PagerTranslationsView
 import kotlinx.coroutines.Job
@@ -321,7 +322,70 @@ class PagerPageHolder(
     private fun addTranslationsView() {
         if (page.translation == null) return
         removeView(translationsView)
-        translationsView = PagerTranslationsView(context, translation = page.translation!!, font = font)
+        translationsView = PagerTranslationsView(context, translation = page.translation!!, font = font).apply {
+            // Wire up deletion callback for interactive bubble deletion
+            onBlockDelete = { blockIndex ->
+                scope.launch {
+                    try {
+                        val translationManager = Injekt.get<TranslationManager>()
+                        val manga = viewer.activity.viewModel.manga
+                        val source = viewer.activity.viewModel.getSource()
+
+                        if (manga != null && source != null) {
+                            // Check if fileName is available (required for deletion)
+                            val pageFileName = page.fileName
+                            if (pageFileName == null) {
+                                logcat(LogPriority.ERROR) {
+                                    "Cannot delete translation block: page.fileName is null for page ${page.index}"
+                                }
+                                return@launch
+                            }
+
+                            // 1. Persist deletion to JSON file FIRST
+                            val success = withIOContext {
+                                translationManager.deleteTranslationBlock(
+                                    chapter = page.chapter.chapter,
+                                    manga = manga,
+                                    source = source,
+                                    pageFileName = pageFileName, // FIXED: Use actual file name from page loader
+                                    blockIndex = blockIndex,
+                                )
+                            }
+
+                            if (success) {
+                                logcat { "Successfully deleted translation block $blockIndex from $pageFileName" }
+
+                                // 2. Reload translation from disk to get fresh data
+                                val updatedTranslations = withIOContext {
+                                    translationManager.getChapterTranslation(
+                                        chapterName = page.chapter.chapter.name,
+                                        scanlator = page.chapter.chapter.scanlator,
+                                        title = manga.title,
+                                        source = source,
+                                    )
+                                }
+
+                                withUIContext {
+                                    // 3. Update in-memory data with fresh data from disk
+                                    page.translation = updatedTranslations[pageFileName] // FIXED: Use actual file name
+
+                                    // 4. Refresh view to show updated bubbles
+                                    addTranslationsView()
+                                }
+                            } else {
+                                logcat(LogPriority.ERROR) {
+                                    "Failed to delete translation block $blockIndex from $pageFileName - file operation failed"
+                                }
+                            }
+                        }
+                    } catch (e: Exception) {
+                        logcat(LogPriority.ERROR) {
+                            "Error deleting translation block: ${e.message}\n${e.stackTraceToString()}"
+                        }
+                    }
+                }
+            }
+        }
         if (!showTranslations) translationsView?.hide()
         addView(translationsView, MATCH_PARENT, MATCH_PARENT)
     }
